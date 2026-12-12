@@ -51,6 +51,8 @@
     \item Um protocolo de avaliação com 100 perguntas, que mede as taxas de resposta e de abstenção, a acurácia e a eficiência do sistema (Seção~\ref{sec:protocolo}). Na avaliação preliminar, o sistema respondeu a 90 perguntas, e 83\% das 52 conferidas com consultas de referência foram respondidas de forma inteiramente correta (Seção~\ref{sec:resultados}).
     \end{itemize}
 
+    O código-fonte do Cinematica e o conjunto de perguntas utilizado na avaliação estão disponíveis publicamente\footnote{\url{https://github.com/rodolfo-brandao/cinematica}}.
+
     O restante deste artigo está organizado da seguinte forma: a Seção~\ref{sec:trabalhos} discute trabalhos relacionados. A Seção~\ref{sec:metodologia} descreve a metodologia adotada: a coleta e integração dos dados, a modelagem do grafo de conhecimento, a arquitetura agêntica e o protocolo de avaliação. A Seção~\ref{sec:resultados} apresenta e discute os resultados preliminares. Por fim, a Seção~\ref{sec:conclusao} traz as considerações finais e os trabalhos futuros.
 
 \section{Trabalhos Relacionados}
@@ -153,7 +155,7 @@
 
 \subsection{Protocolo de avaliação}
 \label{sec:protocolo}
-    O sistema é avaliado com um conjunto de referência (\emph{golden set}) de 100 perguntas sobre filmes, elaboradas pelos autores e divididas em dois grupos de 50 com a mesma distribuição. Elas abrangem os três tipos apresentados na Seção~\ref{sec:introducao}, com 26 perguntas \emph{multi-hop}, 26 analíticas e 24 temáticas, e uma quarta categoria, com 24 perguntas sobre a recepção do público, respondidas a partir de resenhas. São adotadas as seguintes métricas, apuradas por categoria:
+    O sistema é avaliado com um conjunto de referência (\emph{golden set}) de 100 perguntas sobre filmes, elaboradas pelos autores e divididas em dois grupos de 50 com a mesma distribuição\footnote{O conjunto está disponível no arquivo \texttt{data/golden-set.json} do repositório.}. Elas abrangem os três tipos apresentados na Seção~\ref{sec:introducao}, com 26 perguntas \emph{multi-hop}, 26 analíticas e 24 temáticas, e uma quarta categoria, com 24 perguntas sobre a recepção do público, respondidas a partir de resenhas. São adotadas as seguintes métricas, apuradas por categoria:
 
 \begin{itemize}
   \item \textbf{Taxa de resposta:} proporção de perguntas cujo resultado é aprovado pela verificação e chega à composição. Por si só, não indica que a resposta esteja correta;
