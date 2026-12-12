@@ -1,0 +1,245 @@
+\documentclass[12pt]{article}
+
+\usepackage{sbc-template}
+\usepackage{graphicx,url}
+\graphicspath{{assets/}}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[brazil]{babel}
+
+\sloppy
+
+\title{Cinematica: Um Grafo de Conhecimento Agêntico\\
+       para Exploração Semântica de Filmes}
+
+\author{Cleiton A. Fraga\inst{1} \and Rodolfo B. de Oliveira\inst{1}}
+
+\address{
+    Universidade Tiradentes (Unit)\\
+    Aracaju -- SE -- Brasil
+    \email{\{cleiton.alves,rodolfo.brandao\}@souunit.com.br}
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+    Simple questions about films, such as who directed a given title, are easy to answer with a search engine. Questions that combine several pieces of information, such as which actors who worked with a certain director also appeared in British science fiction films, require manual research, and artificial intelligence assistants may answer them with made-up facts. This paper presents Cinematica, a system that answers such questions asked in everyday language. It organizes IMDb and TMDB data into a knowledge graph, a network linking films, people, and themes, which an artificial intelligence agent queries, checking the results before answering. In a preliminary evaluation, it answered 90 of 100 questions and abstained from the rest, mostly thematic ones. Of the 52 questions checked against reference queries, 43 (83\%) were answered entirely correctly.
+\end{abstract}
+
+\begin{resumo}
+    Perguntas simples sobre filmes, como quem dirigiu certa obra, são fáceis de responder com um buscador. Já as que cruzam várias informações, como quais atores que trabalharam com certo diretor também atuaram em ficções científicas britânicas, exigem pesquisa manual, e assistentes de inteligência artificial podem respondê-las com fatos inventados. Este artigo apresenta o Cinematica, um sistema que responde a essas perguntas feitas em linguagem cotidiana. Ele organiza dados do IMDb e do TMDB em um grafo de conhecimento, uma rede que liga filmes, pessoas e temas, consultada por um agente de inteligência artificial que confere os resultados antes de responder. Em uma avaliação preliminar, respondeu a 90 de 100 perguntas e absteve-se nas demais, em sua maioria temáticas. Das 52 perguntas conferidas com consultas de referência, 43 (83\%) foram respondidas de forma inteiramente correta.
+\end{resumo}
+
+\section{Introdução}
+\label{sec:introducao}
+    Bases de dados cinematográficas como o IMDb (\emph{Internet Movie Database})~\cite{imdb2026about} e o TMDB (\emph{The Movie Database})~\cite{tmdb2026about} reúnem milhões de registros sobre filmes, pessoas, gêneros, idiomas, países e empresas produtoras. Grande parte do valor desses dados, porém, não está nos registros isolados, mas nas \emph{relações} entre eles: quais diretores colaboraram com determinados atores, quais atores contracenaram em mais de uma obra, quais produtoras concentram determinados gêneros ou quais filmes compartilham uma mesma temática. Um entusiasta, um pesquisador ou um curador formula naturalmente perguntas como ``quais atores trabalharam com Denis Villeneuve e também atuaram em ficções científicas produzidas no Reino Unido?'', ``qual diretor tem a maior nota média entre filmes com grande número de votos?'' ou ``que filmes tratam do isolamento em viagens espaciais?''. Respondê-las exige, respectivamente, travessias de múltiplos saltos (\emph{multi-hop}), nas quais a resposta depende da combinação de várias evidências~\cite{yang2018hotpotqa}, agregações analíticas e similaridade semântica. Esses três tipos de pergunta orientam o desenvolvimento deste trabalho.
+
+    Um grafo de conhecimento é um grafo de dados destinado a acumular e transmitir conhecimento sobre o mundo real, no qual os nós representam entidades de interesse e as arestas representam as relações entre elas~\cite{hogan2021knowledge}. No domínio cinematográfico, por exemplo, uma pessoa e um filme são nós, e o fato de essa pessoa ter dirigido o filme é uma aresta que os conecta. Essa representação é adequada ao problema, pois as relações são armazenadas explicitamente e podem ser consultadas por linguagens declarativas como Cypher~\cite{francis2018cypher}. Escrever essas consultas, no entanto, requer conhecimento especializado, o que dificulta o acesso de usuários não técnicos~\cite{ozsoy2024text2cypher}. Modelos de linguagem de grande porte (LLMs), treinados sobre grandes volumes de texto~\cite{zhao2023survey}, podem contornar esse empecilho ao traduzir perguntas em linguagem natural para consultas estruturadas~\cite{ozsoy2024text2cypher}. Contudo, LLMs podem produzir respostas plausíveis porém incorretas, fenômeno conhecido como alucinação~\cite{ji2023hallucination}. Na geração de código Cypher, também estão sujeitos a saídas incompletas ou equivocadas~\cite{ozsoy2024text2cypher}. Nos testes iniciais deste trabalho, realizados com um modelo local de menor porte, foram observados relacionamentos com direção invertida, propriedades inexistentes e a aceitação indevida de resultados vazios.
+
+    A geração aumentada por recuperação (\emph{Retrieval-Augmented Generation}, RAG) é uma técnica que combina um modelo de linguagem com uma base de conhecimento externa, consultada antes da elaboração de cada resposta~\cite{lewis2020rag}. Em sua forma convencional, os documentos dessa base são divididos em trechos e convertidos em vetores numéricos que representam o seu significado. Diante de uma pergunta, o sistema localiza os trechos de significado mais próximo e os fornece ao modelo, que redige a resposta com base neles, e não apenas no que aprendeu durante o treinamento~\cite{gao2023ragsurvey}. Sistemas de RAG, entretanto, apresentam desempenho insatisfatório em perguntas \emph{multi-hop}~\cite{tang2024multihop} e falham em perguntas globais, cuja resposta depende do conjunto completo de documentos~\cite{edge2024graphrag}. Essas limitações são relevantes para o domínio deste trabalho, no qual as perguntas envolvem relações entre entidades e agregações sobre todo o acervo. Trabalhos recentes têm explorado a integração entre LLMs e grafos de conhecimento~\cite{pan2024unifying, edge2024graphrag}, bem como agentes que intercalam raciocínio e uso de ferramentas~\cite{yao2023react, schick2023toolformer}, apontando um caminho para superar tais deficiências.
+
+    Diante desse cenário, o problema abordado neste trabalho é como permitir que pessoas sem conhecimento técnico obtenham respostas corretas para perguntas complexas sobre filmes, formuladas em linguagem natural. As alternativas discutidas resolvem esse problema apenas em parte. A consulta direta ao grafo preserva as relações entre os dados, mas requer o domínio de uma linguagem como Cypher. O uso isolado de um LLM dispensa esse domínio, mas pode gerar informações falsas. O RAG convencional apoia as respostas em dados externos, mas tem dificuldade com perguntas que combinam várias evidências ou abrangem todo o acervo.
+
+    Para enfrentar esse problema, este artigo apresenta o \textbf{Cinematica}, um sistema que combina um grafo de conhecimento com um agente, isto é, um LLM que executa ações por meio de ferramentas e usa os resultados obtidos para decidir o passo seguinte~\cite{yao2023react}. O grafo, armazenado no Neo4j~\cite{neo4j2026}, é construído a partir dos dados do IMDb e enriquecido com metadados do TMDB. O agente, conduzido pelo modelo Claude~\cite{anthropic2026claude}, recebe a pergunta em linguagem natural e consulta o grafo em nome do usuário. Para isso, examina como os dados estão organizados, identifica as pessoas e os filmes mencionados e escreve as consultas em Cypher, corrigindo-as quando o banco de dados aponta erros. Em perguntas temáticas, recorre à busca vetorial, que localiza filmes cujas sinopses têm significado próximo ao do tema procurado. Antes de responder, o sistema verifica se os resultados atendem a todas as condições da pergunta e, em caso negativo, realiza uma nova consulta. Esgotado o limite de tentativas, informa que não encontrou uma resposta confiável.
+
+    As principais contribuições deste trabalho são:
+    \begin{itemize}
+    \item A modelagem de um grafo de conhecimento cinematográfico no qual gêneros, idiomas, países, produtoras, palavras-chave e coleções são nós de primeira classe, tornando suas relações diretamente percorríveis, e complementado por índices de texto completo e por um índice vetorial de sinopses;
+    \item Uma arquitetura agêntica com estágios de planejamento, resolução de entidades, consulta, verificação e composição, na qual as ferramentas de fundamentação, e não apenas o modelo, sustentam a corretude das respostas;
+    \item Um protocolo de avaliação com 100 perguntas, que mede as taxas de resposta e de abstenção, a acurácia e a eficiência do sistema (Seção~\ref{sec:protocolo}). Na avaliação preliminar, o sistema respondeu a 90 perguntas, e 83\% das 52 conferidas com consultas de referência foram respondidas de forma inteiramente correta (Seção~\ref{sec:resultados}).
+    \end{itemize}
+
+    O restante deste artigo está organizado da seguinte forma: a Seção~\ref{sec:trabalhos} discute trabalhos relacionados. A Seção~\ref{sec:metodologia} descreve a metodologia adotada: a coleta e integração dos dados, a modelagem do grafo de conhecimento, a arquitetura agêntica e o protocolo de avaliação. A Seção~\ref{sec:resultados} apresenta e discute os resultados preliminares. Por fim, a Seção~\ref{sec:conclusao} traz as considerações finais e os trabalhos futuros.
+
+\section{Trabalhos Relacionados}
+\label{sec:trabalhos}
+    O domínio cinematográfico é utilizado há anos em pesquisas sobre sistemas de perguntas e respostas. \cite{miller2016kvmemnn} criaram o WikiMovies, conjunto de perguntas sobre filmes acompanhado de textos e de uma base de conhecimento. A partir desse domínio, \cite{zhang2017metaqa} propuseram o MetaQA, que inclui perguntas cuja resposta exige percorrer até três relações em um grafo. Ambos os trabalhos treinam redes neurais específicas para a tarefa. Mais recentemente, \cite{kaplunovich2025langgraph} empregou LLMs e o LangGraph em um sistema para cerca de 105 mil filmes. Nele, mecanismos de busca textual, vetorial e em grafo produzem respostas candidatas, e cinco modelos atuam como juízes para selecionar a mais bem avaliada. Parte do grafo é extraída dos dados por um LLM.
+
+    Outra linha de pesquisa traduz perguntas em linguagem natural para linguagens de consulta. \cite{ozsoy2024text2cypher} reuniram 44.387 exemplos para treinar e avaliar modelos na geração de Cypher, e \cite{feng2024cypherbench} disponibilizaram o CypherBench, com mais de 10 mil perguntas sobre 11 grafos. \cite{pusch2024combining} acrescentaram, antes da execução, um verificador que corrige erros de esquema e de direção dos relacionamentos em consultas sobre um grafo biomédico. No contexto de bancos relacionais, \cite{campelo2026nl2sql} utilizaram grafos de conhecimento para apoiar a geração de SQL, com refinamento automático baseado em falhas de execução. Esses mecanismos atuam sobre a consulta, mas uma consulta válida ainda pode ignorar uma das condições da pergunta.
+
+    Há também trabalhos que utilizam grafos para ampliar a recuperação de informações. O GraphRAG~\cite{edge2024graphrag} emprega um LLM para extrair um grafo de uma coleção de textos e resumir grupos de entidades relacionadas, o que favorece perguntas sobre a coleção como um todo. \cite{xavier2025hybrid} combinaram um grafo no Neo4j com um índice vetorial para recuperar evidências, expandindo em um salto as entidades encontradas. No Think-on-Graph~\cite{sun2024tog}, o LLM atua como agente e explora o grafo passo a passo, escolhendo as relações mais promissoras. Essa atuação relaciona-se a trabalhos mais gerais sobre agentes, como o ReAct~\cite{yao2023react}, que intercala raciocínio e ações, e o Reflexion~\cite{shinn2023reflexion}, que aproveita o retorno de tentativas anteriores para melhorar as seguintes.
+
+    O Cinematica aproxima-se dessas linhas ao reunir geração de Cypher, busca vetorial e uso iterativo de ferramentas, e diferencia-se em três aspectos. Primeiro, o grafo é construído diretamente dos registros estruturados do IMDb e do TMDB, sem depender de um LLM para extrair entidades e relações. Segundo, a verificação não se limita à consulta: os resultados obtidos são confrontados com as condições da pergunta, e uma rejeição orienta a tentativa seguinte. Terceiro, quando o limite de tentativas é atingido, o sistema se abstém de responder, em vez de apresentar a melhor resposta disponível. Em contrapartida, a verificação utiliza um único modelo, e não um conjunto de juízes, e está sujeita às limitações desse modelo.
+
+\section{Metodologia}
+\label{sec:metodologia}
+    Os dados utilizados neste trabalho provêm de duas fontes complementares. O IMDb é uma plataforma \emph{online} lançada em 1990 e pertencente à Amazon desde 1998, que reúne informações sobre filmes, séries e profissionais do audiovisual~\cite{imdb2026about}. Nela, usuários registrados atribuem notas de 1 a 10 às obras, consolidadas em uma nota única por título~\cite{imdb2026ratings}. O TMDB é um banco de dados de filmes e séries construído de forma colaborativa, cujo conteúdo é inserido por sua comunidade de usuários desde 2008~\cite{tmdb2026about}. O primeiro fornece a base de filmes, pessoas e créditos, e o segundo a complementa com informações descritivas, como as sinopses.
+
+    Do IMDb, são utilizados quatro conjuntos de dados disponibilizados para uso pessoal e não comercial~\cite{imdb2026datasets}: metadados dos títulos, notas, créditos de elenco e equipe, e dados das pessoas. Os arquivos, que somam dezenas de milhões de linhas, são lidos em fluxo, sem carga integral em memória. Apenas títulos do tipo \emph{movie} são mantidos, e somente as pessoas referenciadas em seus créditos são resolvidas, resultando em 751.557 filmes e 2.410.658 pessoas.
+
+    Em seguida, cada filme é enriquecido por meio da API do TMDB~\cite{tmdb2026api}, interface que permite a outros programas consultar os dados da plataforma. São obtidas informações ausentes nos conjuntos do IMDb utilizados: sinopse, idiomas, países, produtoras, palavras-chave, coleções e uma segunda escala de avaliação. O cliente é assíncrono, limita a concorrência a vinte conexões e repete requisições com falhas transitórias com espera exponencial. Dos filmes do acervo, 382.225 (51\%) foram localizados no TMDB. Os filmes são processados em lotes determinísticos de 500, gravados atomicamente em JSONL, o que torna a coleta retomável após interrupções.
+
+\subsection{Modelagem do grafo de conhecimento}
+\label{sec:grafo}
+    O grafo, armazenado no Neo4j~\cite{neo4j2026}, segue o princípio de que toda dimensão pela qual uma pergunta possa navegar ou agregar deve ser um nó, e não uma propriedade textual (Tabela~\ref{tab:esquema}). Isso torna percorríveis consultas como ``produtoras que mais lançaram ficções científicas em japonês'', impraticáveis se idiomas e produtoras fossem listas de texto em cada filme. As relações entre pessoas e filmes são tipadas pela categoria do crédito (\texttt{ACTED\_IN}, \texttt{DIRECTED}, \texttt{WROTE} etc.), e as escalas de avaliação do IMDb e do TMDB são mantidas como propriedades independentes, pois medem públicos distintos.
+
+    A Figura~\ref{fig:exemplo-grafo} ilustra essa modelagem com dois filmes. Para responder ``quais atores trabalharam em ficções científicas dirigidas por Denis Villeneuve?'', por exemplo, parte-se do nó do diretor, seguem-se as relações \texttt{DIRECTED} até os filmes, mantêm-se aqueles ligados ao gênero \emph{Science Fiction} e, pelas relações \texttt{ACTED\_IN}, chega-se a Amy Adams e Ryan Gosling.
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=.9\textwidth]{graph-example.pdf}
+\caption{Exemplo simplificado do grafo de conhecimento.}
+\label{fig:exemplo-grafo}
+\end{figure}
+
+\begin{table}[ht]
+\centering
+\caption{Nós e relações do grafo de conhecimento.}
+\label{tab:esquema}
+\begin{tabular}{lll}
+\hline
+\textbf{Nó} & \textbf{Origem} & \textbf{Relação com \texttt{Movie}} \\
+\hline
+\texttt{Movie}             & IMDb + TMDB & --- \\
+\texttt{Person}            & IMDb & \texttt{ACTED\_IN}, \texttt{DIRECTED},
+                                    \texttt{WROTE}, \ldots \\
+\texttt{Genre}             & IMDb + TMDB & \texttt{HAS\_GENRE} \\
+\texttt{Language}          & TMDB & \texttt{SPOKEN\_IN} \\
+\texttt{Country}           & TMDB & \texttt{PRODUCED\_IN} \\
+\texttt{ProductionCompany} & TMDB & \texttt{PRODUCED\_BY} \\
+\texttt{Keyword}           & TMDB & \texttt{HAS\_KEYWORD} \\
+\texttt{Collection}        & TMDB & \texttt{PART\_OF\_COLLECTION} \\
+\hline
+\end{tabular}
+\end{table}
+
+    A carga usa exclusivamente \texttt{MERGE} sobre restrições de unicidade, sendo portanto idempotente, e resulta em 3.341.291 nós e 11.696.447 relações. Índices de texto completo sobre nomes de pessoas e títulos de filmes permitem resolver menções parciais ou com diferenças de caixa. Um índice vetorial sobre as sinopses, convertidas em vetores de 768 dimensões pelo modelo
+    \texttt{nomic-embed-text}~\cite{nussbaum2024nomic} executado localmente via Ollama~\cite{ollama2026}, permite a busca aproximada por similaridade temática, com o algoritmo HNSW~\cite{malkov2020hnsw}, sobre os 352.609 filmes que possuem sinopse.
+
+\subsection{Arquitetura agêntica}
+\label{sec:agente}
+    O agente é implementado com o LangGraph~\cite{langgraph2026}, biblioteca que representa o fluxo de execução como um grafo de estados. Diferentemente do grafo de conhecimento, que armazena os dados (Figura~\ref{fig:exemplo-grafo}), nesse grafo os nós são as etapas do processamento e as arestas definem qual etapa é executada em seguida. O agente é acessado por meio de uma API HTTP. Cada estágio é conduzido por um modelo da família Claude~\cite{anthropic2026claude}, configurável por uma variável de ambiente. Neste trabalho, foi utilizado o Claude Sonnet~5.5. O fluxo tem cinco estágios (Figura~\ref{fig:agente}):
+
+\begin{figure}[ht]
+\centering
+\includegraphics[width=\textwidth]{agent-flow.pdf}
+\caption{Fluxo de estágios do agente do Cinematica.}
+\label{fig:agente}
+\end{figure}
+
+\begin{enumerate}
+  \item \textbf{Planejamento:} classifica a pergunta como \emph{multi-hop}, analítica, temática ou híbrida e lista as entidades mencionadas;
+  \item \textbf{Resolução:} associa cada pessoa ou filme ao seu nó canônico via texto completo, evitando que uma variação na forma do nome produza silenciosamente um resultado vazio;
+  \item \textbf{Consulta:} em um laço que intercala raciocínio e uso de ferramentas, como no ReAct~\cite{yao2023react}, o modelo inspeciona o esquema, escreve consultas Cypher e recorre à busca vetorial em perguntas temáticas;
+  \item \textbf{Verificação:} uma regra determinística rejeita resultados vazios, e o modelo atua como juiz~\cite{zheng2023judge}, avaliando se as linhas satisfazem \emph{todas} as restrições da pergunta; uma rejeição retorna à consulta com a justificativa, até o limite de três tentativas, em um uso de retroalimentação textual semelhante ao do Reflexion~\cite{shinn2023reflexion};
+  \item \textbf{Composição:} redige a resposta exclusivamente a partir das linhas do último resultado obtido na consulta; esgotadas as tentativas, o agente declara não ter encontrado uma resposta confiável.
+\end{enumerate}
+
+    As ferramentas da Tabela~\ref{tab:ferramentas} concentram as garantias de corretude, em vez de depender apenas do modelo. A \texttt{run\_cypher} recusa cláusulas de escrita, valida a consulta com \texttt{EXPLAIN} e a executa em transação somente leitura. Erros do banco são devolvidos ao modelo, que corrige a própria consulta a partir deles. Os laços são limitados a oito iterações, e a descrição do esquema inclui orientações derivadas de falhas observadas, como exigir um número mínimo de votos ao buscar filmes ``aclamados''.
+
+\begin{table}[ht]
+\centering
+\caption{Ferramentas de fundamentação disponíveis ao agente.}
+\label{tab:ferramentas}
+\begin{tabular}{lp{9.5cm}}
+\hline
+\textbf{Ferramenta} & \textbf{Função} \\
+\hline
+\texttt{get\_schema} & Retorna a descrição do esquema do grafo:
+  rótulos, propriedades, relações e orientações de uso. \\
+\texttt{resolve\_entity} & Resolve um nome de pessoa ou título de filme
+  para os nós candidatos mais prováveis, via índice de texto completo. \\
+\texttt{run\_cypher} & Valida e executa uma consulta Cypher somente
+  leitura, retornando as linhas ou um erro estruturado. \\
+\texttt{vector\_search} & Retorna os filmes cujas sinopses são mais
+  próximas de um tema descrito em texto livre. \\
+\hline
+\end{tabular}
+\end{table}
+
+    Além das ferramentas de fundamentação, o agente dispõe de duas capacidades complementares, as únicas autorizadas a escrever no grafo. A primeira atende perguntas sobre filmes ausentes do acervo: quando a resolução e a consulta não os encontram, o modelo busca o filme na API do TMDB (\texttt{search\_external\_movie}) e o incorpora ao grafo (\texttt{ingest\_movie}), voltando então a consultá-lo por Cypher. Filmes incorporados dessa forma não têm elenco nem notas do IMDb. A segunda atende perguntas sobre a recepção do público: o modelo lê até vinte resenhas públicas do TMDB (\texttt{fetch\_reviews}) e registra no filme o seu próprio julgamento, composto por um rótulo, uma pontuação de $-1$ a $1$ e um resumo, além de persistir as resenhas como nós \texttt{Review} (\texttt{save\_movie\_sentiment}). Por se tratar do julgamento do modelo sobre uma amostra de resenhas, e não de uma métrica estatística, o esquema orienta o modelo a apresentá-lo nas respostas como indicativo.
+
+\subsection{Protocolo de avaliação}
+\label{sec:protocolo}
+    O sistema é avaliado com um conjunto de referência (\emph{golden set}) de 100 perguntas sobre filmes, elaboradas pelos autores e divididas em dois grupos de 50 com a mesma distribuição. Elas abrangem os três tipos apresentados na Seção~\ref{sec:introducao}, com 26 perguntas \emph{multi-hop}, 26 analíticas e 24 temáticas, e uma quarta categoria, com 24 perguntas sobre a recepção do público, respondidas a partir de resenhas. São adotadas as seguintes métricas, apuradas por categoria:
+
+\begin{itemize}
+  \item \textbf{Taxa de resposta:} proporção de perguntas cujo resultado é aprovado pela verificação e chega à composição. Por si só, não indica que a resposta esteja correta;
+  \item \textbf{Taxa de abstenção:} proporção de perguntas em que o sistema declara não ter encontrado uma resposta confiável. É apurada separadamente dos erros, pois a abstenção é reconhecida como forma de mitigar alucinações~\cite{wen2024abstention};
+  \item \textbf{Eficiência:} tempo de resposta, número de tentativas de consulta e custo por pergunta;
+  \item \textbf{Acurácia:} proporção de perguntas \emph{multi-hop} e analíticas cuja resposta coincide com a de uma consulta Cypher de referência. Abstenções contam como perguntas não acertadas;
+  \item \textbf{Precisão:} proporção de filmes pertinentes entre os retornados nas perguntas temáticas, que admitem mais de uma resposta válida, segundo o julgamento de avaliadores humanos~\cite{manning2008ir}. Esta etapa ainda não foi concluída.
+\end{itemize}
+
+\section{Resultados}
+\label{sec:resultados}
+    A avaliação foi realizada em dezembro de 2026, em duas rodadas de 50 perguntas distintas, com uma execução por pergunta. O agente foi conduzido pelo Claude Sonnet~5.5, com raciocínio em modo adaptativo, no qual o próprio modelo decide quanto deliberar antes de responder, por meio do OpenRouter~\cite{openrouter2026}, serviço que intermedeia o acesso a modelos de diferentes fornecedores. Entre as rodadas, a etapa de verificação foi modificada: na primeira, ela examinava apenas o último resultado obtido pelo agente; na segunda, passou a examinar todos os resultados da tentativa. Por esse motivo, a Tabela~\ref{tab:resultados} apresenta as rodadas separadamente. Nenhuma execução terminou em erro ou excedeu o tempo limite de 20 minutos.
+
+\begin{table}[ht]
+\centering
+\caption{Perguntas respondidas em cada rodada e eficiência no conjunto das 100 perguntas. O tempo é a mediana por pergunta; as tentativas de consulta e o custo são médias.}
+\label{tab:resultados}
+\small
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{lcccccc}
+\hline
+ & \multicolumn{3}{c}{\textbf{Respondidas}} & \textbf{Tempo} & & \textbf{Custo} \\
+\textbf{Categoria} & \textbf{Rodada 1} & \textbf{Rodada 2} & \textbf{Total} & \textbf{(s)} & \textbf{Tentativas} & \textbf{(US\$)} \\
+\hline
+\emph{Multi-hop}    & 13/13 & 13/13 & 26/26 & 30 & 1,3 & 0,12 \\
+Analítica           & 12/13 & 13/13 & 25/26 & 19 & 1,1 & 0,08 \\
+Temática            & 5/12  & 10/12 & 15/24 & 38 & 1,9 & 0,21 \\
+Recepção do público & 12/12 & 12/12 & 24/24 & 28 & 1,1 & 0,13 \\
+\hline
+\textbf{Total}      & 42/50 & 48/50 & 90/100 & 27 & 1,4 & 0,13 \\
+\hline
+\end{tabular}
+\end{table}
+
+    O sistema respondeu a 42 perguntas na primeira rodada (84\%) e a 48 na segunda (96\%). Das dez abstenções, nove ocorreram em perguntas temáticas. Nessa categoria, as respondidas passaram de 5 para 10 em 12, aumento compatível com a mudança na verificação. Não é possível, contudo, atribuí-lo somente a ela, pois as perguntas também mudaram e o número de casos é pequeno.
+
+\subsection{Acurácia}
+\label{sec:acuracia}
+    As respostas das 52 perguntas \emph{multi-hop} e analíticas foram comparadas com os resultados de consultas de referência executadas sobre o mesmo grafo (Tabela~\ref{tab:acuracia}). Uma resposta foi considerada correta com ressalva quando o conteúdo principal coincidia com a referência, mas o texto continha um erro secundário, como anunciar doze atores e listar onze. O sistema acertou integralmente 43 perguntas, o que corresponde a uma acurácia de 83\%. Se aceitas as quatro respostas com ressalva, o valor sobe para 90\%.
+
+\begin{table}[ht]
+\centering
+\caption{Comparação com as consultas de referência nas duas rodadas.}
+\label{tab:acuracia}
+\small
+\begin{tabular}{lccccc}
+\hline
+\textbf{Categoria} & \textbf{Corretas} & \textbf{Com ressalva} & \textbf{Incorretas} & \textbf{Abstenções} & \textbf{Acurácia} \\
+\hline
+\emph{Multi-hop} & 20 & 2 & 4 & 0 & 77\% \\
+Analítica        & 23 & 2 & 0 & 1 & 88\% \\
+\hline
+\textbf{Total}   & 43 & 4 & 4 & 1 & 83\% \\
+\hline
+\end{tabular}
+\end{table}
+
+    As quatro respostas incorretas foram aprovadas pela verificação e têm duas origens. A primeira é a escrita da consulta. Na pergunta sobre atores que trabalharam com Pedro Almodóvar e Alejandro González Iñárritu, foi incluída a relação \texttt{CAST}, que representa diretores de elenco, e duas profissionais dessa área foram apresentadas como atrizes. Na pergunta sobre quem contracenou com Cate Blanchett e Tilda Swinton, foram omitidos 7 dos 54 atores, porque a linguagem Cypher não percorre a mesma relação duas vezes em um único padrão de busca, o que excluiu quem atuou com ambas somente em um mesmo filme. A segunda origem é a diferença entre o que cada etapa recebe, pois a composição utiliza apenas o último resultado. Na pergunta sobre os intérpretes de James Bond, o limite de 50 linhas levou o agente a dividir a busca, e quatro atores presentes na primeira parte ficaram fora da resposta. Na pergunta sobre compositores que trabalharam com Steven Spielberg e George Lucas, a verificação aprovou a consulta que encontrou John Williams, mas a composição recebeu o resultado de uma consulta posterior e afirmou que os dados eram insuficientes.
+
+    Em sentido oposto, duas perguntas não tinham resposta no grafo, e em ambas o sistema informou corretamente que nenhum profissional atendia às condições, em vez de indicar um nome. Já a única abstenção analítica era evitável, pois os dados necessários estavam disponíveis. Cabe observar que a acurácia é medida em relação ao grafo, e não à realidade. Valores implausíveis do TMDB, como um orçamento de US\$~700 milhões para um filme de 1965, aparecem em respostas consideradas corretas, embora o agente tenha alertado para esse caso.
+
+\subsection{Perguntas temáticas e recepção do público}
+\label{sec:qualitativa}
+    Nas perguntas temáticas, a verificação avalia a lista de filmes como um todo. Na segunda rodada, por exemplo, uma lista foi rejeitada por conter um filme inadequado e outro pouco relacionado ao tema, embora os demais fossem pertinentes. Em outros casos, a rejeição cumpriu o seu propósito: duas abstenções da primeira rodada decorreram de textos que citavam filmes ausentes dos resultados, situação em que abster-se evita uma alucinação~\cite{wen2024abstention}. Entre as perguntas respondidas, observou-se uma limitação da busca vetorial, que ordena os filmes somente pela proximidade entre a sinopse e o tema. Em dez respostas apoiadas nessa busca, cerca de três quartos dos filmes indicados tinham menos de mil votos no IMDb, enquanto as consultas Cypher por palavras-chave, nas quais o próprio agente exigiu um mínimo de votos, retornaram títulos mais conhecidos. A precisão dessas respostas depende do julgamento de avaliadores humanos, ainda não concluído.
+
+    As 24 perguntas sobre a recepção do público foram respondidas. Em 14 delas, o agente leu as resenhas durante a execução; em nove, reaproveitou resenhas ou julgamentos já gravados no grafo; e em uma, baseou-se apenas nas notas. Para verificar a coerência dos julgamentos, a pontuação atribuída pelo agente a 22 filmes foi comparada com a média das notas dadas pelos autores das resenhas no TMDB. A correlação de Spearman~\cite{spearman1904}, que varia de $-1$ a $1$ e indica o quanto duas ordenações coincidem, foi de 0,88. Os rótulos, porém, nem sempre são uniformes: \emph{Barbie}, com média de 6,1, foi classificado como positivo, e \emph{Superman} (2025), com 6,8, como misto. Em duas perguntas que pediam a comparação com a nota do IMDb, o agente não a consultou e respondeu apenas em parte. A incorporação de filmes ausentes do acervo não foi acionada em nenhuma das 100 perguntas.
+
+\subsection{Eficiência}
+\label{sec:eficiencia}
+    O tempo mediano foi de 27 segundos, ou seja, metade das perguntas foi concluída em até esse tempo. Noventa por cento terminaram em até 58 segundos, e a mais demorada levou 157 segundos. O custo total foi de US\$~13,19, calculado a partir dos \emph{tokens}, unidades de texto que o modelo processa e pelas quais o uso é cobrado. A etapa de consulta concentrou 47\% do tempo e 76\% do custo, porque o histórico do laço é reenviado ao modelo a cada iteração. O cache de \emph{prompts}, que reaproveita o trecho inicial comum a requisições sucessivas~\cite{anthropic2026caching}, não foi utilizado e constitui um meio direto de reduzir esse valor.
+
+\subsection{Limitações}
+\label{sec:limitacoes}
+    Os resultados são preliminares. Cada pergunta foi executada uma única vez, o que não permite estimar a variação entre execuções de um modelo não determinístico. As consultas de referência foram elaboradas depois das execuções e com o auxílio de um LLM, de modo que podem compartilhar interpretações com o sistema avaliado. Além disso, não houve comparação com outras abordagens, como um LLM sem acesso ao grafo ou um sistema de RAG convencional.
+
+\section{Conclusão}
+\label{sec:conclusao}
+    Este artigo apresentou o Cinematica, um sistema que permite a pessoas sem conhecimento técnico consultar, em linguagem natural, um grafo de conhecimento com mais de 750 mil filmes. O grafo reúne dados do IMDb e do TMDB, e um agente baseado em LLM o consulta por meio de ferramentas, verifica os resultados e se abstém quando não encontra uma resposta confiável.
+
+    Na avaliação preliminar, o sistema respondeu a 90 das 100 perguntas, em um tempo mediano de 27 segundos. Entre as 52 que admitem conferência por consulta de referência, 83\% foram respondidas de forma inteiramente correta. O desempenho foi mais consistente nas perguntas analíticas, enquanto as temáticas concentraram quase todas as abstenções. Esses números indicam que a combinação de grafo, ferramentas e verificação é viável para perguntas que exigem várias relações ou cálculos sobre todo o acervo, mas não demonstram superioridade em relação a outras abordagens, que não foram avaliadas.
+
+    A análise dos erros mostrou que a verificação por um LLM reduz, mas não elimina, respostas incorretas. Ela impediu a apresentação de filmes sem respaldo nos dados, porém aprovou listas incompletas e uma relação interpretada de forma equivocada. Dois dos quatro erros ocorreram porque a composição não recebeu todos os resultados obtidos pelo agente. Conclui-se que, em arquiteturas divididas em estágios, é necessário que a verificação e a redação da resposta se apoiem no mesmo conjunto de evidências.
+
+    Como trabalhos futuros, pretende-se fornecer à composição todos os resultados verificados, descrever no esquema o significado de cada relação, tratar consultas que excedam o limite de linhas e avaliar individualmente os filmes das listas temáticas, considerando também a sua popularidade. No que se refere à avaliação, planeja-se repetir as execuções com uma única versão do sistema, concluir o julgamento humano das respostas temáticas e comparar o Cinematica com um LLM sem acesso ao grafo e com um sistema de RAG convencional.
+
+\bibliographystyle{sbc}
+\bibliography{references}
+
+\end{document}
